@@ -1,0 +1,38 @@
+workflows:
+  vokino-tvos:
+    name: Build VoKino IPA for Apple TV
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Check Xcode and tvOS SDK
+        script: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          if ! xcodebuild -showsdks | grep -q 'appletvos[0-9]'; then
+            xcodebuild -downloadPlatform tvOS
+          fi
+      - name: Build unsigned tvOS app
+        script: |
+          set -o pipefail
+          xcodebuild -project VoKino.xcodeproj \
+            -target VoKino \
+            -configuration Release \
+            -sdk appletvos \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
+            build
+      - name: Package and verify IPA
+        script: |
+          test -f build/VoKino.app/VoKino
+          /usr/bin/file build/VoKino.app/VoKino
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms' build/VoKino.app/Info.plist
+          mkdir -p Payload
+          ditto build/VoKino.app Payload/VoKino.app
+          /usr/bin/zip -qry VoKino.ipa Payload
+          /usr/bin/unzip -tq VoKino.ipa
+    artifacts:
+      - VoKino.ipa
