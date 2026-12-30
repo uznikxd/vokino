@@ -1,0 +1,55 @@
+name: Build VoKino IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-ipa.yml'
+      - 'VoKino/**'
+      - 'VoKinoTopShalf/**'
+      - 'VoKino.xcodeproj/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Xcode and SDKs
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          if ! xcodebuild -showsdks | grep -q 'appletvos[0-9]'; then
+            xcodebuild -downloadPlatform tvOS
+          fi
+      - name: Build unsigned tvOS app
+        run: |
+          set -o pipefail
+          xcodebuild -project VoKino.xcodeproj \
+            -target VoKino \
+            -configuration Release \
+            -sdk appletvos \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
+            build
+      - name: Package and check the IPA
+        run: |
+          test -f build/VoKino.app/VoKino
+          /usr/bin/file build/VoKino.app/VoKino
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms' build/VoKino.app/Info.plist
+          mkdir -p Payload
+          ditto build/VoKino.app Payload/VoKino.app
+          /usr/bin/zip -qry VoKino.ipa Payload
+          /usr/bin/unzip -tq VoKino.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoKino-tvOS
+          path: VoKino.ipa
+          if-no-files-found: error
+          retention-days: 30
